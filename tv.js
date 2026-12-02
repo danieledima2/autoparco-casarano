@@ -114,7 +114,7 @@ VISTE.tv = async () => {
       <div class="righe">${righe.map(r => r.html).join('') || '<div class="tv-riga">Nessun servizio</div>'}</div></div>`;
   };
 
-  const esci = modoTV() ? '' : '<a class="btn sec piccolo" href="#calendario" style="position:fixed;top:10px;left:10px;z-index:5">← Esci dalla vista TV</a>';
+  const esci = modoTV() ? '' : '<a class="btn sec piccolo" href="#calendario" style="position:fixed;bottom:12px;left:12px;z-index:5;opacity:.85">← Esci dalla vista TV</a>';
   $('#app').innerHTML = `${esci}
     <div class="tv-schermo">
       <div class="tv-sx">
@@ -126,7 +126,7 @@ VISTE.tv = async () => {
         <div class="orologio" id="tvOra">${fOra(ora)}</div>
         ${link ? `<div class="qr">${await svgQR(link)}</div>
           <div class="inv">📱 Inquadra per prenotare un mezzo</div>
-          <div class="sub">Si apre subito il modulo di richiesta, senza password</div>`
+          <div class="sub">Si apre la pagina per la richiesta del mezzo</div>`
         : '<div class="sub">QR non ancora configurato: impostalo da Impostazioni (profilo Master)</div>'}
       </div>
     </div>`;
