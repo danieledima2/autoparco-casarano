@@ -1,5 +1,5 @@
 // Autoparco Casarano - service worker
-const CACHE = 'autoparco-v1';
+const CACHE = 'autoparco-v2';
 const FILE = ['./', 'index.html', 'style.css', 'app.js', 'config.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', e => { e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILE))); self.skipWaiting(); });

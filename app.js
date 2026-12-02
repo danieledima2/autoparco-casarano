@@ -455,7 +455,7 @@ VISTE.prenota = async () => {
       else if (traino && (traino.stato === 'fuori_servizio' || occupati.has(traino.id))) { no = true; perche = traino.nome + ' non disponibile'; }
       else if (attesa.has(m.id)) perche = 'altra richiesta in attesa';
       return `<label style="${no ? 'opacity:.45' : ''}"><input type="radio" name="mezzo" value="${m.id}" ${no ? 'disabled' : ''} ${!no && sel === m.id ? 'checked' : ''}>
-        <span><b>${esc(m.nome)}</b> ${m.posti ? `<span class="muted">· ${m.posti} posti</span>` : ''}
+        <span><b>${esc(m.nome)}</b> ${m.posti ? `<span class="muted">· ${m.posti} posti compreso conducente</span>` : ''}
         ${perche ? `<br><span class="muted">${esc(perche)}</span>` : ''}</span></label>`;
     }).join('') || '<div class="muted">Nessun mezzo inserito</div>';
     $$('input[name=mezzo]').forEach(r => r.onchange = avvisoTraino);
@@ -598,8 +598,9 @@ VISTE.richieste = async () => {
     caricaGruppi(x => x.eq('stato', 'in_attesa').is('collegata_a', null)),
     caricaGruppi(x => x.eq('richiesta_annullamento', true).is('collegata_a', null).in('stato', ['in_attesa', 'approvata']))
   ]);
+  const banner = await bannerPush();
   $('#app').innerHTML = `
-    <h1>Richieste da gestire</h1>
+    <h1>Richieste da gestire</h1>${banner}
     <h2>In attesa di approvazione (${attesa.length})</h2>
     ${attesa.map(p => schedaPrenotazione(p, `
       <button class="btn verde" data-az="approva" data-id="${p.id}">✔ Approva</button>
@@ -609,6 +610,7 @@ VISTE.richieste = async () => {
       <button class="btn" data-az="annulla" data-id="${p.id}">Conferma annullamento</button>
       <button class="btn sec" data-az="ignora" data-id="${p.id}">Ignora richiesta</button>`)).join('') || '<div class="card muted">Nessuna richiesta di annullamento.</div>'}`;
 
+  collegaPush();
   const tutte = [...attesa, ...annull];
   $$('[data-az]').forEach(b => b.onclick = async () => {
     const p = tutte.find(x => x.id === b.dataset.id), az = b.dataset.az;
@@ -703,7 +705,7 @@ VISTE.mezzi = async () => {
       <div class="card">
         <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap">
           <div><b style="font-size:1.1rem">${esc(m.nome)}</b> <span class="chip ${m.stato === 'disponibile' ? 'approvata' : 'grave'}">${m.stato === 'disponibile' ? 'Disponibile' : 'Fuori servizio'}</span>
-            <div class="muted">Targa: ${esc(m.targa || '—')} · Patente: ${esc(m.patente || '—')} · Posti: ${esc(m.posti ?? '—')}
+            <div class="muted">Targa: ${esc(m.targa || '—')} · Patente: ${esc(m.patente || '—')} · Posti (con conducente): ${esc(m.posti ?? '—')}
             ${m.traino_id ? ' · Trainato da ' + esc(nomeMezzo(m.traino_id)) : ''}</div></div>
         </div>
         <div class="azioni">
@@ -733,7 +735,7 @@ function finestraMezzo(m = {}) {
     <div class="due">
       <label class="campo">Targa<input type="text" name="targa" value="${esc(m.targa || '')}"></label>
       <label class="campo">Patente richiesta<input type="text" name="patente" value="${esc(m.patente || '')}" placeholder="Es. Patente CRI tipo 4"></label>
-      <label class="campo">Numero di posti<input type="number" name="posti" min="0" value="${esc(m.posti ?? '')}"></label>
+      <label class="campo">Posti (compreso conducente)<input type="number" name="posti" min="0" value="${esc(m.posti ?? '')}"></label>
       <label class="campo">Ordine in elenco<input type="number" name="ordine" value="${esc(m.ordine ?? 0)}"></label>
     </div>
     <label class="campo">Si traina con (solo per i rimorchi)<select name="traino"><option value="">Nessuno</option>
@@ -875,6 +877,63 @@ VISTE.impostazioni = async () => {
   };
   if ($('#noSede')) $('#noSede').onclick = () => { localStorage.removeItem('autoparco-sede'); toast('Fatto'); render(); };
 };
+
+
+/* =====================================================================
+   NOTIFICHE PUSH (solo master e consiglio, non sullo schermo in sede)
+   ===================================================================== */
+function b64ToUint8(b64) {
+  const pad = '='.repeat((4 - b64.length % 4) % 4);
+  const raw = atob((b64 + pad).replace(/-/g, '+').replace(/_/g, '/'));
+  return Uint8Array.from([...raw].map(c => c.charCodeAt(0)));
+}
+function pushSupportate() { return 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window; }
+async function statoPush() {
+  if (!pushSupportate()) return 'non_supportate';
+  try {
+    const reg = await navigator.serviceWorker.getRegistration();
+    const sub = reg && await reg.pushManager.getSubscription();
+    return sub ? 'attive' : (Notification.permission === 'denied' ? 'bloccate' : 'spente');
+  } catch { return 'non_supportate'; }
+}
+async function attivaPush() {
+  try {
+    const perm = await Notification.requestPermission();
+    if (perm !== 'granted') return toast('Notifiche non consentite su questo dispositivo', true);
+    const reg = await navigator.serviceWorker.register('sw.js');
+    await navigator.serviceWorker.ready;
+    let sub = await reg.pushManager.getSubscription();
+    if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToUint8(CONFIG.vapid) });
+    const j = sub.toJSON();
+    await q(sb.rpc('registra_push', { p_endpoint: j.endpoint, p_p256dh: j.keys.p256dh, p_auth: j.keys.auth }));
+    toast('Notifiche attivate su questo dispositivo'); render();
+  } catch (e) { errore(e); }
+}
+async function spegniPush() {
+  try {
+    const reg = await navigator.serviceWorker.getRegistration();
+    const sub = reg && await reg.pushManager.getSubscription();
+    if (sub) { await q(sb.rpc('togli_push', { p_endpoint: sub.endpoint })); await sub.unsubscribe(); }
+    toast('Notifiche disattivate'); render();
+  } catch (e) { errore(e); }
+}
+async function bannerPush() {
+  if (!gestore() || schermoSede()) return '';
+  const st = await statoPush();
+  const ios = /iphone|ipad/i.test(navigator.userAgent), installata = matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+  if (st === 'attive') return `<div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+    <span>🔔 Notifiche <b>attive</b> su questo dispositivo</span><button class="btn sec piccolo" id="pushOff">Disattiva</button></div>`;
+  if (st === 'bloccate') return `<div class="avviso rosso">🔕 Le notifiche sono bloccate nelle impostazioni del browser per questo sito.</div>`;
+  if (st === 'non_supportate') return ios && !installata
+    ? `<div class="avviso">📱 Su iPhone, per ricevere le notifiche: apri l'app da <b>Safari</b>, tocca <b>Condividi</b> → <b>Aggiungi alla schermata Home</b>, poi apri l'app dall'icona e attiva le notifiche da qui.</div>`
+    : `<div class="avviso">Questo browser non supporta le notifiche.</div>`;
+  return `<div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">
+    <span>🔔 Ricevi su questo dispositivo le notifiche di richieste, guasti e scadenze</span><button class="btn piccolo" id="pushOn">Attiva notifiche</button></div>`;
+}
+function collegaPush() {
+  if ($('#pushOn')) $('#pushOn').onclick = attivaPush;
+  if ($('#pushOff')) $('#pushOff').onclick = spegniPush;
+}
 
 /* =====================================================================
    PARTENZA
