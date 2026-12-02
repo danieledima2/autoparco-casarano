@@ -70,4 +70,17 @@ function azzeraTimerHome() {
 ['pointerdown', 'keydown', 'scroll', 'touchstart'].forEach(ev => document.addEventListener(ev, azzeraTimerHome, { passive: true }));
 window.addEventListener('hashchange', azzeraTimerHome);
 
+// i Volontari vedono solo la Home: niente barra del menu, solo il pulsante per tornare indietro
+document.head.insertAdjacentHTML('beforeend', '<style>body.vol #menu { display: none !important; } .torna { margin-bottom: 14px; }</style>');
+['home', 'prenota', 'calendario', 'guasto'].forEach(id => {
+  const vista = VISTE[id];
+  VISTE[id] = async () => {
+    document.body.classList.toggle('vol', S.ruolo === 'volontari');
+    await vista();
+    if (S.ruolo === 'volontari' && id !== 'home' && location.hash !== '#home') {
+      $('#app').insertAdjacentHTML('afterbegin', '<a class="btn sec torna" href="#home">← Torna alla Home</a>');
+    }
+  };
+});
+
 if (S.ruolo) render();
